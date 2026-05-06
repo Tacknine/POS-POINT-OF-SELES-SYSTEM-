@@ -8,6 +8,8 @@ import com.tacknine.shop.mapper.CustomerMapper;
 import com.tacknine.shop.repository.CustomerRepository;
 import com.tacknine.shop.service.CustomerService;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -42,8 +44,6 @@ public class CustomerServiceImpl implements CustomerService {
                 .map(mapper::toDto)
                 .collect(Collectors.toList());
     }
-
-
 
     @Override
     public CustomerResponseDto getById(Long id) {

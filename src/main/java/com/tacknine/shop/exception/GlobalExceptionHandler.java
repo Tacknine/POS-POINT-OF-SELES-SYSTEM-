@@ -61,9 +61,12 @@ public class GlobalExceptionHandler {
             Exception ex,
             HttpServletRequest request) {
 
+        // 🔥 IMPORTANT: show real error in logs
+        ex.printStackTrace();
+
         ErrorDetails error = new ErrorDetails(
                 LocalDateTime.now(),
-                "Something went wrong",
+                ex.getMessage(), // 👈 muhimu kuona actual error
                 request.getRequestURI()
         );
 

@@ -13,7 +13,10 @@ import com.tacknine.shop.mapper.OrderMapper;
 import com.tacknine.shop.repository.CustomerRepository;
 import com.tacknine.shop.repository.OrderRepository;
 import com.tacknine.shop.repository.ProductRepository;
+import com.tacknine.shop.repository.StockMovementRepository;
 import com.tacknine.shop.service.OrderService;
+import com.tacknine.shop.entity.StockMovement;
+
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 @Service
 public class OrderServiceImpl implements OrderService {
@@ -29,15 +33,20 @@ public class OrderServiceImpl implements OrderService {
     private final CustomerRepository customerRepo;
     private final ProductRepository productRepo;
     private final OrderMapper mapper;
+    private final StockMovementRepository stockMovementRepo;
 
-    public OrderServiceImpl(OrderRepository orderRepo,
-                            CustomerRepository customerRepo,
-                            ProductRepository productRepo,
-                            OrderMapper mapper) {
+    public OrderServiceImpl(
+            OrderRepository orderRepo,
+            CustomerRepository customerRepo,
+            ProductRepository productRepo,
+            OrderMapper mapper,
+            StockMovementRepository stockMovementRepo) {
+
         this.orderRepo = orderRepo;
         this.customerRepo = customerRepo;
         this.productRepo = productRepo;
         this.mapper = mapper;
+        this.stockMovementRepo = stockMovementRepo;
     }
 
     // ================= CREATE ORDER =================
@@ -45,16 +54,27 @@ public class OrderServiceImpl implements OrderService {
     @Transactional
     public OrderResponseDto createOrder(OrderRequestDto request) {
 
-        // 1. VALIDATE ITEMS
+        // 1. Validate items
         if (request.getItems() == null || request.getItems().isEmpty()) {
             throw new BadRequestException("Order must have at least one item");
         }
 
-        // 2. FIND CUSTOMER
+        // 2. Find customer
         Customer customer = customerRepo.findById(request.getCustomerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found"));
 
-        // 3. CREATE ORDER
+        // 3. Load products once
+        List<Long> productIds = request.getItems()
+                .stream()
+                .map(OrderItemRequestDto::getProductId)
+                .toList();
+
+        List<Product> products = productRepo.findAllById(productIds);
+
+        Map<Long, Product> productMap = products.stream()
+                .collect(Collectors.toMap(Product::getId, p -> p));
+
+        // 4. Create order
         Order order = new Order();
         order.setCustomer(customer);
         order.setStatus("PENDING");
@@ -62,27 +82,29 @@ public class OrderServiceImpl implements OrderService {
         List<OrderItem> items = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO;
 
-        // 4. PROCESS ITEMS
+        // 5. Process items (NO STOCK MOVEMENT HERE 🚫)
         for (OrderItemRequestDto itemReq : request.getItems()) {
 
-            if (itemReq.getQuantity() <= 0) {
-                throw new BadRequestException("Quantity must be greater than 0");
-            }
+            Product product = productMap.get(itemReq.getProductId());
 
-            Product product = productRepo.findById(itemReq.getProductId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+            if (product == null) {
+                throw new ResourceNotFoundException("Product not found");
+            }
 
             int qty = itemReq.getQuantity();
 
-            // VALIDATE STOCK
+            if (qty <= 0) {
+                throw new BadRequestException("Quantity must be greater than 0");
+            }
+
             if (product.getStock() < qty) {
                 throw new BadRequestException("Not enough stock for: " + product.getName());
             }
 
-            // DEDUCT STOCK (no need to call save due to @Transactional)
+            // Deduct stock
             product.setStock(product.getStock() - qty);
 
-            // CREATE ORDER ITEM
+            // Order item
             OrderItem item = new OrderItem();
             item.setOrder(order);
             item.setProduct(product);
@@ -91,20 +113,32 @@ public class OrderServiceImpl implements OrderService {
 
             items.add(item);
 
-            // CALCULATE TOTAL
+            // Total
             BigDecimal subtotal =
                     product.getPrice().multiply(BigDecimal.valueOf(qty));
 
             total = total.add(subtotal);
         }
 
-        // 5. SET ORDER ITEMS + TOTAL
+        // 6. Save order
         order.setItems(items);
         order.setTotal(total);
 
-        // 6. SAVE ORDER (cascade should save items)
         Order saved = orderRepo.save(order);
 
+        // 🔥 7. STOCK MOVEMENT (ONLY HERE ✅)
+        for (OrderItem item : saved.getItems()) {
+
+            StockMovement sm = new StockMovement();
+            sm.setProductId(item.getProduct().getId());
+            sm.setType("OUT");
+            sm.setQuantity(item.getQuantity());
+            sm.setReason("Order #" + saved.getId());
+
+            stockMovementRepo.save(sm);
+        }
+
+        // 8. RETURN DTO
         return mapper.toDto(saved);
     }
 
@@ -120,6 +154,7 @@ public class OrderServiceImpl implements OrderService {
     // ================= GET BY ID =================
     @Override
     public OrderResponseDto getById(Long id) {
+
         Order order = orderRepo.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
 

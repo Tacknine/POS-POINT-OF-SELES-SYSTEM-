@@ -5,6 +5,10 @@ import com.tacknine.shop.dto.response.ApiResponse;
 import com.tacknine.shop.dto.response.CustomerResponseDto;
 import com.tacknine.shop.service.CustomerService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -40,7 +44,9 @@ public class CustomerController {
     // ================= GET ALL =================
     @GetMapping
     public ApiResponse<List<CustomerResponseDto>> getAll(
-            HttpServletRequest httpRequest) {
+            @PageableDefault(sort = "id", direction = Sort.Direction.DESC)
+            Pageable pageable,
+            HttpServletRequest request) {
 
         List<CustomerResponseDto> response = service.getAll();
 
@@ -48,10 +54,12 @@ public class CustomerController {
                 true,
                 200,
                 "Customers fetched successfully",
-                httpRequest.getRequestURI(),
+                request.getRequestURI(),
                 response
         );
     }
+
+
 
     // ================= GET BY ID =================
     @GetMapping("/{id}")
